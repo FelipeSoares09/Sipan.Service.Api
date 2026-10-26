@@ -5,6 +5,7 @@ import { requireObject } from '../helpers/validationHelpers.js';
 import { hashPassword, isHashedPassword, verifyPassword } from '../helpers/passwordHelpers.js';
 import { signToken } from '../helpers/tokenHelpers.js';
 import { loginExists, toUsuarioDto } from '../helpers/usuarioHelpers.js';
+import { enviarEmailRecuperacaoSenha } from '../helpers/mailHelpers.js';
 
 const USUARIO_SELECT = `
   SELECT id, nome, login, email, senha_hash, permissao, status
@@ -152,28 +153,27 @@ export function authRouter(pool) {
     })
   );
 
-  /** Confirma login + e-mail e gera token de recuperação (sem SMTP nesta entrega). */
+  /** Confirma e-mail, gera token e envia e-mail (Nodemailer). */
   r.post(
     '/esqueci-senha',
     asyncHandler(async (req, res) => {
       const invalid = requireObject(req.body);
       if (invalid) return res.status(400).json({ mensagem: invalid.error });
 
-      const login = typeof req.body.login === 'string' ? req.body.login.trim() : '';
       const email = typeof req.body.email === 'string' ? req.body.email.trim() : '';
 
-      if (!login || !email) {
-        return res.status(400).json({ mensagem: 'Informe login e e-mail cadastrados.' });
+      if (!email) {
+        return res.status(400).json({ mensagem: 'Informe o e-mail cadastrado.' });
       }
 
       const [rows] = await pool.query(
-        `${USUARIO_SELECT} WHERE login = ? AND LOWER(email) = LOWER(?) LIMIT 1`,
-        [login, email]
+        `${USUARIO_SELECT} WHERE LOWER(email) = LOWER(?) LIMIT 1`,
+        [email]
       );
       const usuario = rows[0];
       if (!usuario) {
         return res.status(404).json({
-          mensagem: 'Login ou e-mail não conferem com nenhum usuário ativo.',
+          mensagem: 'E-mail não encontrado ou não corresponde a nenhum usuário.',
         });
       }
       if (String(usuario.status).toLowerCase() !== 'ativo') {
@@ -187,11 +187,36 @@ export function authRouter(pool) {
         [token, expira, usuario.id]
       );
 
-      res.json({
-        mensagem: 'Identidade confirmada. Defina a nova senha.',
+      const mail = await enviarEmailRecuperacaoSenha({
+        para: usuario.email,
+        nome: usuario.nome,
         token,
-        expiraEmMinutos: Math.round(RESET_TTL_MS / 60000),
       });
+
+      const mensagens = {
+        smtp: 'Enviamos um e-mail com o link e o token para redefinir sua senha.',
+        ethereal:
+          'Instruções geradas. Use o token abaixo ou abra a prévia do e-mail.',
+        console:
+          mail.aviso ||
+          'Não foi possível enviar o e-mail agora. Continue com o token abaixo para redefinir a senha.',
+      };
+
+      const payload = {
+        mensagem: mensagens[mail.modo] || mensagens.console,
+        emailEnviado: mail.modo === 'smtp' || mail.modo === 'ethereal',
+        modoEnvio: mail.modo,
+        expiraEmMinutos: Math.round(RESET_TTL_MS / 60000),
+      };
+
+      if (mail.tokenParaFront) {
+        payload.token = token;
+      }
+      if (mail.previewUrl) {
+        payload.previewUrl = mail.previewUrl;
+      }
+
+      res.json(payload);
     })
   );
 

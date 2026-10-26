@@ -19,6 +19,10 @@ export function isRotaPublica(req) {
   if (method === 'GET' && (path === '/api/campanhas' || path.startsWith('/api/campanhas/'))) {
     return true;
   }
+  // Doação em campanha: aberta para visitante e usuário logado
+  if (method === 'PATCH' && /^\/api\/campanhas\/\d+\/doacao$/.test(path)) {
+    return true;
+  }
   if (method === 'POST' && path === '/api/adocoes') return true;
   if (method === 'POST' && path === '/api/doacoes') return true;
 
