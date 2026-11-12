@@ -24,6 +24,9 @@ export function isRotaPublica(req) {
     return true;
   }
   if (method === 'POST' && path === '/api/adocoes') return true;
+  // Assinatura do termo de adoção: o adotante se identifica por CPF + e-mail
+  if (method === 'POST' && path === '/api/adocoes/termo/consulta') return true;
+  if (method === 'POST' && /^\/api\/adocoes\/\d+\/assinar-termo$/.test(path)) return true;
   if (method === 'POST' && path === '/api/doacoes') return true;
 
   return false;

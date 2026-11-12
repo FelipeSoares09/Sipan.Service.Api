@@ -11,6 +11,26 @@ export function formatCpf(digits) {
   return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
 }
 
+function calcCpfCheckDigit(base) {
+  let sum = 0;
+  let weight = base.length + 1;
+  for (const char of base) {
+    sum += Number(char) * weight--;
+  }
+  const rest = sum % 11;
+  return rest < 2 ? 0 : 11 - rest;
+}
+
+export function isValidCpf(cpfDigits) {
+  if (!/^\d{11}$/.test(cpfDigits)) return false;
+  if (/^(\d)\1{10}$/.test(cpfDigits)) return false;
+
+  const d1 = calcCpfCheckDigit(cpfDigits.slice(0, 9));
+  const d2 = calcCpfCheckDigit(cpfDigits.slice(0, 9) + String(d1));
+
+  return d1 === Number(cpfDigits[9]) && d2 === Number(cpfDigits[10]);
+}
+
 /**
  * @param {import('mysql2/promise').Pool} pool
  * @param {'pessoas' | 'voluntarios'} table

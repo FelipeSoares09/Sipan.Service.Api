@@ -1,4 +1,4 @@
-import { formatCpf, normalizeCpf } from './cpfHelpers.js';
+import { formatCpf, isValidCpf, normalizeCpf } from './cpfHelpers.js';
 import { fail, ok, requireObject } from './validationHelpers.js';
 
 const STATUS_VALIDOS = new Set([
@@ -8,6 +8,10 @@ const STATUS_VALIDOS = new Set([
   'Recusada',
   'Concluída',
 ]);
+
+export const STATUS_QUE_FINALIZAM_ADOCAO = new Set(['Aprovada', 'Concluída']);
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** @param {unknown} value */
 function toIsoDateTime(value) {
@@ -36,6 +40,9 @@ export function toAdocaoDto(row) {
     temCriancas: row.tem_criancas,
     tipoResidencia: row.tipo_residencia,
     aceitaTermo: Boolean(row.aceita_termo),
+    termoAssinado: Boolean(row.termo_assinado),
+    termoAssinadoEm: toIsoDateTime(row.termo_assinado_em),
+    termoAssinaturaNome: row.termo_assinatura_nome ?? null,
     status: row.status,
     dataSolicitacao: toIsoDateTime(row.data_solicitacao),
   };
@@ -67,14 +74,17 @@ export function validateAdocao(body, { isUpdate = false } = {}) {
   if (typeof cpf !== 'string' || !cpf.trim()) {
     return fail('Campo cpf é obrigatório.');
   }
-  if (normalizeCpf(cpf).length !== 11) {
-    return fail('Campo cpf deve conter 11 dígitos.');
+  if (!isValidCpf(normalizeCpf(cpf))) {
+    return fail('CPF inválido.');
   }
   if (typeof telefone !== 'string' || !telefone.trim()) {
     return fail('Campo telefone é obrigatório.');
   }
   if (typeof email !== 'string' || !email.trim()) {
     return fail('Campo email é obrigatório.');
+  }
+  if (!EMAIL_REGEX.test(email.trim())) {
+    return fail('Campo email inválido.');
   }
   if (typeof animalId !== 'number' || !Number.isInteger(animalId) || animalId <= 0) {
     return fail('Campo animalId é obrigatório.');
@@ -99,6 +109,52 @@ export function validateAdocao(body, { isUpdate = false } = {}) {
   }
   if (typeof temCriancas === 'string' && temCriancas.length > 10) {
     return fail('Campo temCriancas inválido.');
+  }
+
+  return ok();
+}
+
+/** Remove acentos, espaços repetidos e caixa para comparar nomes. */
+export function normalizarNome(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Valida os dados enviados ao assinar o termo (consulta e assinatura).
+ * @param {unknown} body
+ * @param {{ assinando?: boolean }} [opts]
+ */
+export function validateAssinaturaTermo(body, { assinando = false } = {}) {
+  const invalid = requireObject(body);
+  if (invalid) return invalid;
+
+  const { cpf, email, nomeAssinatura, aceito } = /** @type {Record<string, unknown>} */ (body);
+
+  if (typeof cpf !== 'string' || !cpf.trim()) {
+    return fail('Informe o CPF utilizado na solicitação.');
+  }
+  if (!isValidCpf(normalizeCpf(cpf))) {
+    return fail('CPF inválido.');
+  }
+  if (typeof email !== 'string' || !email.trim()) {
+    return fail('Informe o e-mail utilizado na solicitação.');
+  }
+  if (!EMAIL_REGEX.test(email.trim())) {
+    return fail('Campo email inválido.');
+  }
+
+  if (assinando) {
+    if (typeof nomeAssinatura !== 'string' || nomeAssinatura.trim().split(/\s+/).length < 2) {
+      return fail('Digite seu nome completo para assinar o termo.');
+    }
+    if (aceito !== true) {
+      return fail('É necessário confirmar a leitura e a concordância com o termo.');
+    }
   }
 
   return ok();
