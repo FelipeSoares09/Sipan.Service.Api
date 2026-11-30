@@ -12,6 +12,7 @@ import { apacDoacoesRouter } from './routes/apacDoacoesRoutes.js';
 import { apacFinanceiroRouter } from './routes/apacFinanceiroRoutes.js';
 import { apacDespesasRouter } from './routes/apacDespesasRoutes.js';
 import { apacSaudeRouter } from './routes/apacSaudeRoutes.js';
+import { relatoriosRouter } from './routes/relatoriosRoutes.js';
 import { adocoesRouter } from './routes/adocoesRoutes.js';
 import { authRouter } from './routes/authRoutes.js';
 import { requireAuth } from './middleware/requireAuth.js';
@@ -56,6 +57,7 @@ app.use('/api/doacoes', apacDoacoesRouter(pool));
 app.use('/api/financeiro', apacFinanceiroRouter(pool));
 app.use('/api/despesas', apacDespesasRouter(pool));
 app.use('/api/saude', apacSaudeRouter(pool));
+app.use('/api/relatorios', relatoriosRouter(pool));
 
 app.use((err, _req, res, _next) => {
   console.error(err);

@@ -24,6 +24,7 @@ export const MATRIZ_ACESSO = {
   despesas: ['Administrador', 'Financeiro'],
   balancete: ['Administrador', 'Financeiro'],
   parceiros: ['Administrador', 'Financeiro'],
+  relatorios: ['Administrador', 'Financeiro'],
 };
 
 /** Prefixo da API → recurso da matriz. */
@@ -39,6 +40,7 @@ const API_RECURSOS = [
   { prefix: '/api/saude', recurso: 'saude' },
   { prefix: '/api/financeiro', recurso: 'financeiro' },
   { prefix: '/api/despesas', recurso: 'despesas' },
+  { prefix: '/api/relatorios', recurso: 'relatorios' },
 ];
 
 /** Normaliza legado Funcionário → Financeiro. */
