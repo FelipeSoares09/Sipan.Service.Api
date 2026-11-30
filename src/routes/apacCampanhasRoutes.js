@@ -163,6 +163,7 @@ export function apacCampanhasRouter(pool) {
           : typeof req.body?.responsavel === 'string'
             ? req.body.responsavel.trim()
             : '';
+
       if (!doador) {
         return res.status(400).json({ mensagem: 'Informe o nome do doador.' });
       }
@@ -176,6 +177,7 @@ export function apacCampanhasRouter(pool) {
       if (!rows.length) return res.status(404).json({ mensagem: MSG_NAO_ENCONTRADO });
 
       const campanha = rows[0];
+
       if (['concluida', 'cancelada'].includes(String(campanha.status))) {
         return res.status(400).json({
           mensagem: 'Campanha encerrada. Não é possível registrar doação.',
@@ -185,16 +187,17 @@ export function apacCampanhasRouter(pool) {
       const novoArrecadado = Number(campanha.arrecadado) + valor;
       const auditor = auditoriaUsuario(req);
       const conn = await pool.getConnection();
+
       try {
         await conn.beginTransaction();
 
-        // Estimativa (meta) pode ser ultrapassada — não encerra por valor.
-        await conn.query('UPDATE apac_campanhas SET arrecadado = ? WHERE id = ?', [
-          novoArrecadado,
-          id,
-        ]);
+        // Atualiza o valor arrecadado da campanha.
+        await conn.query(
+          'UPDATE apac_campanhas SET arrecadado = ? WHERE id = ?',
+          [novoArrecadado, id]
+        );
 
-        // Auditoria de caixa: toda doação de campanha vira entrada no financeiro.
+        // Registra a entrada no Financeiro.
         await conn.query(
           `INSERT INTO apac_financeiro_entradas
             (origem, valor, data_lancamento, responsavel, campanha_id, observacoes,
@@ -209,6 +212,22 @@ export function apacCampanhasRouter(pool) {
             `Doação via campanha “${campanha.nome}”.`,
             auditor.id,
             auditor.nome,
+          ]
+        );
+
+        // Registra também em apac_doacoes para aparecer no relatório.
+        await conn.query(
+          `INSERT INTO apac_doacoes
+            (tipo, nome, telefone, email, valor, forma_pagamento,
+             campanha_id, mensagem, anonimo, data_doacao)
+           VALUES (?, ?, NULL, NULL, ?, NULL, ?, ?, 0, ?)`,
+          [
+            'dinheiro',
+            doador,
+            valor,
+            id,
+            `Doação via campanha “${campanha.nome}”.`,
+            dataLancamento,
           ]
         );
 
@@ -251,8 +270,13 @@ export function apacCampanhasRouter(pool) {
       const id = parseRouteId(req.params.id);
       if (!id) return res.status(404).end();
 
-      const [result] = await pool.query('DELETE FROM apac_campanhas WHERE id = ?', [id]);
+      const [result] = await pool.query(
+        'DELETE FROM apac_campanhas WHERE id = ?',
+        [id]
+      );
+
       if (result.affectedRows === 0) return res.status(404).end();
+
       res.status(204).end();
     })
   );
