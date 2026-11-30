@@ -6,6 +6,8 @@ import {
   encerrarCampanhasVencidas,
   hojeIsoLocal,
 } from '../helpers/apacCampanhaHelpers.js';
+import { parseDateInput } from '../helpers/dateHelpers.js';
+import { auditoriaUsuario } from '../helpers/apacEstoqueHelpers.js';
 import {
   existsById,
   parseRouteId,
@@ -155,6 +157,21 @@ export function apacCampanhasRouter(pool) {
         return res.status(400).json({ mensagem: 'Campo valor deve ser um número positivo.' });
       }
 
+      const doador =
+        typeof req.body?.doador === 'string'
+          ? req.body.doador.trim()
+          : typeof req.body?.responsavel === 'string'
+            ? req.body.responsavel.trim()
+            : '';
+      if (!doador) {
+        return res.status(400).json({ mensagem: 'Informe o nome do doador.' });
+      }
+
+      const dataLancamento =
+        parseDateInput(req.body?.data_lancamento) ||
+        parseDateInput(req.body?.data) ||
+        hojeIsoLocal();
+
       const [rows] = await pool.query(`${CAMPANHA_SELECT} WHERE id = ?`, [id]);
       if (!rows.length) return res.status(404).json({ mensagem: MSG_NAO_ENCONTRADO });
 
@@ -166,12 +183,42 @@ export function apacCampanhasRouter(pool) {
       }
 
       const novoArrecadado = Number(campanha.arrecadado) + valor;
+      const auditor = auditoriaUsuario(req);
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
 
-      // Estimativa (meta) pode ser ultrapassada — não encerra por valor.
-      await pool.query('UPDATE apac_campanhas SET arrecadado = ? WHERE id = ?', [
-        novoArrecadado,
-        id,
-      ]);
+        // Estimativa (meta) pode ser ultrapassada — não encerra por valor.
+        await conn.query('UPDATE apac_campanhas SET arrecadado = ? WHERE id = ?', [
+          novoArrecadado,
+          id,
+        ]);
+
+        // Auditoria de caixa: toda doação de campanha vira entrada no financeiro.
+        await conn.query(
+          `INSERT INTO apac_financeiro_entradas
+            (origem, valor, data_lancamento, responsavel, campanha_id, observacoes,
+             criado_por_id, criado_por_nome)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            'Doação em dinheiro',
+            valor,
+            dataLancamento,
+            doador,
+            id,
+            `Doação via campanha “${campanha.nome}”.`,
+            auditor.id,
+            auditor.nome,
+          ]
+        );
+
+        await conn.commit();
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
 
       const [updated] = await pool.query(`${CAMPANHA_SELECT} WHERE id = ?`, [id]);
       res.json(toCampanhaDto(updated[0]));
